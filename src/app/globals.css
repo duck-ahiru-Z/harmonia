@@ -1,0 +1,24 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --font-serif: Georgia, 'Yu Mincho', 'Hiragino Mincho ProN', serif;
+    --font-monospace: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  }
+
+  body {
+    background-color: #F9F9F9;
+    color: #1A1A1A;
+  }
+
+  * {
+    border-radius: 0 !important;
+  }
+
+  button:focus-visible {
+    outline: 1px solid #1A1A1A;
+    outline-offset: 3px;
+  }
+}
