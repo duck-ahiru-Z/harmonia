@@ -81,8 +81,9 @@ export default function AhiruAnalytics() {
     try { referrer = new URL(document.referrer).origin + "/"; } catch {}
     const params = {page_location: canonical, page_referrer: referrer, page_title: title};
     current.dataLayer = current.dataLayer || [];
-    current.gtag = current.gtag || function (...args: unknown[]) {
-      current.dataLayer!.push(args);
+    current.gtag = current.gtag || function () {
+      // Google tag commands require an Arguments object, not an Array.
+      current.dataLayer!.push(arguments);
     };
     if (!current.__ahiruGa4Ready) {
       current.__ahiruGa4Ready = true;
