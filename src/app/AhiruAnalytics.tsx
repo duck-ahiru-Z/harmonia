@@ -83,6 +83,7 @@ export default function AhiruAnalytics() {
     current.dataLayer = current.dataLayer || [];
     current.gtag = current.gtag || function () {
       // Google tag commands require an Arguments object, not an Array.
+      // eslint-disable-next-line prefer-rest-params -- gtag requires an Arguments object.
       current.dataLayer!.push(arguments);
     };
     if (!current.__ahiruGa4Ready) {
