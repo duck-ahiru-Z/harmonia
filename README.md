@@ -1,36 +1,45 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Harmonia
 
-## Getting Started
+画像や図形をキャンバスに配置し、質感や動き、素材の重なりを調整して作品を作るブラウザ用アートツールです。
 
-First, run the development server:
+公開先: https://harmonia-art.vercel.app/
 
-```bash
+## 使い方
+
+1. 画像を読み込むか、素材棚からピースを追加します。
+2. 素材を選択して、大きさ・回転・透明度を調整します。
+3. 線画・紙化・網点・色面・鉛筆・木版のスタイルや、質感を選びます。対象は「選択だけ」「すべて」で切り替えられます。
+4. 「漂流」「引力」「浸食」の環境や再生状態を切り替え、素材の動きを確認します。
+5. 融合モード・強さを調整し、作品をPNGに書き出します。
+
+## ローカル開発
+
+Node.jsとnpmを用意し、リポジトリのルートで実行します。Next.js 14.2.35、React 18、TypeScript、Fabric.js、Zustand、Tailwind CSSを利用します。
+
+```sh
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+http://localhost:3000/ を開きます。終了は Ctrl+C です。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```sh
+npm run lint
+npm run build
+npm start
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`npm start` はビルド済みのアプリを起動します。専用の自動テストスクリプトはpackage.jsonにありません。
 
-## Learn More
+## 主な構成
 
-To learn more about Next.js, take a look at the following resources:
+- `src/app/page.tsx`: 画面の組み立て
+- `src/components/CanvasArea.tsx`: Fabric.jsのキャンバス、画像読み込み、加工、PNG出力
+- `src/components/SidebarLeft.tsx`: 動きの環境設定
+- `src/components/BottomPanel.tsx`: 素材、質感、選択対象、融合の操作
+- `src/store/useHarmoniaStore.ts`: Zustandの共有状態
+- `src/app/AhiruAnalytics.tsx`: アクセス計測
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## データについて
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+画像の読み込みと加工はブラウザのキャンバスで行います。作品をサーバーへ保存する機能はありません。ページを閉じる前に、必要な作品をPNGとして書き出してください。
