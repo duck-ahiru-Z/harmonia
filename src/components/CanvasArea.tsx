@@ -1,10 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fabric } from 'fabric';
+import { ActiveSelection, Canvas, FabricImage, FabricObject, filters as FabricFilters } from 'fabric';
 import { useHarmoniaStore } from '../store/useHarmoniaStore';
 
-interface CustomFabricObject extends fabric.Object {
+interface CustomFabricObject extends FabricObject {
   customData?: {
     vx: number;
     vy: number;
@@ -20,32 +20,32 @@ interface FieldStats {
   coherence: number;
 }
 
-function getTargetImages(canvas: fabric.Canvas, scope?: string) {
+function getTargetImages(canvas: Canvas, scope?: string) {
   if (scope === 'all') {
-    return canvas.getObjects().filter((object) => object instanceof fabric.Image) as fabric.Image[];
+    return canvas.getObjects().filter((object) => object instanceof FabricImage) as FabricImage[];
   }
   const active = canvas.getActiveObject();
-  if (active instanceof fabric.ActiveSelection) {
-    return active.getObjects().filter((object) => object instanceof fabric.Image) as fabric.Image[];
+  if (active instanceof ActiveSelection) {
+    return active.getObjects().filter((object) => object instanceof FabricImage) as FabricImage[];
   }
-  return active instanceof fabric.Image ? [active] : [];
+  return active instanceof FabricImage ? [active] : [];
 }
 
 export function CanvasArea() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const fieldPointRef = useRef<{ x: number; y: number } | null>(null);
-  const [canvasInstance, setCanvasInstance] = useState<fabric.Canvas | null>(null);
+  const [canvasInstance, setCanvasInstance] = useState<Canvas | null>(null);
   const [fusionStage, setFusionStage] = useState<'idle' | 'materialize' | 'align' | 'blend' | 'complete'>('idle');
   const [fieldStats, setFieldStats] = useState<FieldStats>({ materials: 0, balance: 50, coherence: 0 });
-  const animationFrameRef = useRef<number>();
+  const animationFrameRef = useRef<number>(undefined);
   const historyRef = useRef<string[]>([]);
   
   const { mode, isPlaying, isProcessing, materialStyle, setIsBusy, setSelectedObject } = useHarmoniaStore();
 
-  const publishSelection = useCallback((canvas: fabric.Canvas) => {
+  const publishSelection = useCallback((canvas: Canvas) => {
     const active = canvas.getActiveObject();
-    if (!active || active instanceof fabric.ActiveSelection) {
+    if (!active || active instanceof ActiveSelection) {
       setSelectedObject(null);
       return;
     }
@@ -59,7 +59,7 @@ export function CanvasArea() {
   useEffect(() => {
     if (!canvasRef.current || !containerRef.current) return;
 
-    const canvas = new fabric.Canvas(canvasRef.current, {
+    const canvas = new Canvas(canvasRef.current, {
       width: containerRef.current.clientWidth,
       height: containerRef.current.clientHeight,
       backgroundColor: 'transparent',
@@ -70,7 +70,7 @@ export function CanvasArea() {
 
     // Keep Fabric's controls deliberately architectural: thin charcoal borders,
     // square handles, and no rounded UI affordances.
-    fabric.Object.prototype.set({
+    FabricObject.prototype.set({
       transparentCorners: false,
       cornerStyle: 'rect',
       cornerColor: '#F9F9F9',
@@ -83,13 +83,13 @@ export function CanvasArea() {
     setCanvasInstance(canvas);
 
     const saveHistory = () => {
-      historyRef.current.push(JSON.stringify(canvas.toJSON(['customData'])));
+      historyRef.current.push(JSON.stringify(canvas.toObject(['customData'])));
       if (historyRef.current.length > 20) historyRef.current.shift();
     };
     const undo = () => {
       const previous = historyRef.current.pop();
       if (!previous) return;
-      canvas.loadFromJSON(JSON.parse(previous), () => {
+      void canvas.loadFromJSON(JSON.parse(previous)).then(() => {
         canvas.renderAll();
         setSelectedObject(null);
       });
@@ -115,8 +115,7 @@ export function CanvasArea() {
 
     const handleResize = () => {
       if (containerRef.current) {
-        canvas.setWidth(containerRef.current.clientWidth);
-        canvas.setHeight(containerRef.current.clientHeight);
+        canvas.setDimensions({ width: containerRef.current.clientWidth, height: containerRef.current.clientHeight });
         canvas.renderAll();
       }
     };
@@ -141,11 +140,11 @@ export function CanvasArea() {
 
     const addImageFromFile = (file: File, dropPoint?: { x: number; y: number }) => {
       if (!file.type.startsWith('image/')) return;
-      historyRef.current.push(JSON.stringify(canvasInstance.toJSON(['customData'])));
+      historyRef.current.push(JSON.stringify(canvasInstance.toObject(['customData'])));
       const reader = new FileReader();
       reader.onload = (f) => {
         const data = f.target?.result as string;
-        fabric.Image.fromURL(data, (img) => {
+        void FabricImage.fromURL(data).then((img) => {
           if (img.width! > 300) img.scaleToWidth(300);
           const left = dropPoint ? dropPoint.x - (img.getScaledWidth() / 2) : ((canvasInstance.width || 0) - img.getScaledWidth()) / 2;
           const top = dropPoint ? dropPoint.y - (img.getScaledHeight() / 2) : ((canvasInstance.height || 0) - img.getScaledHeight()) / 2;
@@ -224,7 +223,7 @@ export function CanvasArea() {
     const transformSelection = (event: Event) => {
       const detail = (event as CustomEvent<{ size?: number; angle?: number; opacity?: number }>).detail;
       const active = canvasInstance.getActiveObject();
-      if (!active || active instanceof fabric.ActiveSelection) return;
+      if (!active || active instanceof ActiveSelection) return;
       if (typeof detail.size === 'number') {
         active.set({ scaleX: detail.size / 100, scaleY: detail.size / 100 });
       }
@@ -241,7 +240,7 @@ export function CanvasArea() {
     if (!canvasInstance) return;
 
     const measureField = () => {
-      const objects = canvasInstance.getObjects().filter((object) => object instanceof fabric.Image);
+      const objects = canvasInstance.getObjects().filter((object) => object instanceof FabricImage);
       const width = canvasInstance.width || 1;
       const height = canvasInstance.height || 1;
       if (objects.length === 0) {
@@ -276,19 +275,19 @@ export function CanvasArea() {
       const detail = (event as CustomEvent<{ texture?: string; scope?: string }>).detail;
       const texture = detail?.texture;
       if (!texture) return;
-      const filtersByTexture: Record<string, fabric.IBaseFilter[]> = {
-        水面: [new fabric.Image.filters.Blur({ blur: 0.08 }), new fabric.Image.filters.Saturation({ saturation: -0.2 })],
-        インク: [new fabric.Image.filters.Grayscale(), new fabric.Image.filters.Contrast({ contrast: 0.35 })],
-        霧: [new fabric.Image.filters.Blur({ blur: 0.14 }), new fabric.Image.filters.Brightness({ brightness: 0.04 })],
-        砂: [new fabric.Image.filters.Grayscale(), new fabric.Image.filters.Pixelate({ blocksize: 4 })],
-        光: [new fabric.Image.filters.Contrast({ contrast: 0.35 }), new fabric.Image.filters.Saturation({ saturation: 0.45 })],
-        ガラス: [new fabric.Image.filters.Blur({ blur: 0.05 }), new fabric.Image.filters.Brightness({ brightness: 0.1 })],
-        織物: [new fabric.Image.filters.Sepia(), new fabric.Image.filters.Contrast({ contrast: 0.2 })],
-        金属: [new fabric.Image.filters.Grayscale(), new fabric.Image.filters.Contrast({ contrast: 0.5 })],
-        夜: [new fabric.Image.filters.Saturation({ saturation: -0.45 }), new fabric.Image.filters.Brightness({ brightness: -0.12 })],
+      const filtersByTexture: Record<string, FabricImage['filters']> = {
+        水面: [new FabricFilters.Blur({ blur: 0.08 }), new FabricFilters.Saturation({ saturation: -0.2 })],
+        インク: [new FabricFilters.Grayscale(), new FabricFilters.Contrast({ contrast: 0.35 })],
+        霧: [new FabricFilters.Blur({ blur: 0.14 }), new FabricFilters.Brightness({ brightness: 0.04 })],
+        砂: [new FabricFilters.Grayscale(), new FabricFilters.Pixelate({ blocksize: 4 })],
+        光: [new FabricFilters.Contrast({ contrast: 0.35 }), new FabricFilters.Saturation({ saturation: 0.45 })],
+        ガラス: [new FabricFilters.Blur({ blur: 0.05 }), new FabricFilters.Brightness({ brightness: 0.1 })],
+        織物: [new FabricFilters.Sepia(), new FabricFilters.Contrast({ contrast: 0.2 })],
+        金属: [new FabricFilters.Grayscale(), new FabricFilters.Contrast({ contrast: 0.5 })],
+        夜: [new FabricFilters.Saturation({ saturation: -0.45 }), new FabricFilters.Brightness({ brightness: -0.12 })],
       };
       const filters = filtersByTexture[texture] || [];
-      historyRef.current.push(JSON.stringify(canvasInstance.toJSON(['customData'])));
+      historyRef.current.push(JSON.stringify(canvasInstance.toObject(['customData'])));
       getTargetImages(canvasInstance, detail?.scope).forEach((object) => {
         object.filters = [...filters];
         object.applyFilters();
@@ -325,7 +324,7 @@ export function CanvasArea() {
       const scope = (event as CustomEvent<{ scope?: string }>).detail?.scope;
       const images = getTargetImages(canvasInstance, scope);
       if (images.length === 0) return;
-      historyRef.current.push(JSON.stringify(canvasInstance.toJSON(['customData'])));
+      historyRef.current.push(JSON.stringify(canvasInstance.toObject(['customData'])));
       setFusionStage('align');
 
       const width = canvasInstance.width || 1;
@@ -383,35 +382,35 @@ export function CanvasArea() {
       const scope = (event as CustomEvent<{ scope?: string }>).detail?.scope;
       const images = getTargetImages(canvasInstance, scope);
       if (images.length === 0) return;
-      historyRef.current.push(JSON.stringify(canvasInstance.toJSON(['customData'])));
+      historyRef.current.push(JSON.stringify(canvasInstance.toObject(['customData'])));
       setFusionStage('materialize');
       const filtersByStyle = {
         LINE: [
-          new fabric.Image.filters.Grayscale(),
-          new fabric.Image.filters.Contrast({ contrast: 0.28 }),
+          new FabricFilters.Grayscale(),
+          new FabricFilters.Contrast({ contrast: 0.28 }),
         ],
         PAPER: [
-          new fabric.Image.filters.Sepia(),
-          new fabric.Image.filters.Brightness({ brightness: 0.06 }),
-          new fabric.Image.filters.Saturation({ saturation: -0.18 }),
+          new FabricFilters.Sepia(),
+          new FabricFilters.Brightness({ brightness: 0.06 }),
+          new FabricFilters.Saturation({ saturation: -0.18 }),
         ],
         HALFTONE: [
-          new fabric.Image.filters.Grayscale(),
-          new fabric.Image.filters.Pixelate({ blocksize: 5 }),
+          new FabricFilters.Grayscale(),
+          new FabricFilters.Pixelate({ blocksize: 5 }),
         ],
         COLORFIELD: [
-          new fabric.Image.filters.Saturation({ saturation: -0.25 }),
-          new fabric.Image.filters.Contrast({ contrast: 0.12 }),
+          new FabricFilters.Saturation({ saturation: -0.25 }),
+          new FabricFilters.Contrast({ contrast: 0.12 }),
         ],
         PENCIL: [
-          new fabric.Image.filters.Grayscale(),
-          new fabric.Image.filters.Contrast({ contrast: 0.42 }),
-          new fabric.Image.filters.Brightness({ brightness: 0.08 }),
+          new FabricFilters.Grayscale(),
+          new FabricFilters.Contrast({ contrast: 0.42 }),
+          new FabricFilters.Brightness({ brightness: 0.08 }),
         ],
         WOODBLOCK: [
-          new fabric.Image.filters.Grayscale(),
-          new fabric.Image.filters.Contrast({ contrast: 0.55 }),
-          new fabric.Image.filters.Saturation({ saturation: -0.5 }),
+          new FabricFilters.Grayscale(),
+          new FabricFilters.Contrast({ contrast: 0.55 }),
+          new FabricFilters.Saturation({ saturation: -0.5 }),
         ],
       } as const;
 
@@ -422,7 +421,7 @@ export function CanvasArea() {
         const progress = Math.min(1, (now - startedAt) / 1400);
         const eased = 1 - Math.pow(1 - progress, 3);
         images.forEach((object, index) => {
-          const image = object as fabric.Image;
+          const image = object as FabricImage;
           const breath = Math.sin(progress * Math.PI) * 0.035;
           image.set({
             angle: startingAngles[index] * (1 - eased) + Math.sin(progress * Math.PI * 2 + index) * 2.5,
@@ -450,7 +449,7 @@ export function CanvasArea() {
       const detail = (event as CustomEvent<{ strength?: number; scope?: string }>).detail;
       const images = getTargetImages(canvasInstance, detail?.scope);
       if (images.length === 0) return;
-      historyRef.current.push(JSON.stringify(canvasInstance.toJSON(['customData'])));
+      historyRef.current.push(JSON.stringify(canvasInstance.toObject(['customData'])));
 
       const requestedStrength = detail?.strength ?? 0;
       const strength = Math.max(0, Math.min(1, requestedStrength));
@@ -459,7 +458,7 @@ export function CanvasArea() {
       const centerY = (canvasInstance.height || 0) / 2;
       const starts = images.map((object) => ({ left: object.left || 0, top: object.top || 0, scaleX: object.scaleX || 1, scaleY: object.scaleY || 1 }));
       const targets = images.map((object, index) => {
-        const image = object as fabric.Image;
+        const image = object as FabricImage;
         const targetScale = Math.min(1.25, 1 + images.length * 0.035);
         return {
           left: centerX - image.getScaledWidth() / 2 + (index - (images.length - 1) / 2) * 18,
@@ -476,7 +475,7 @@ export function CanvasArea() {
         const progress = Math.min(1, (now - startedAt) / 1500);
         const eased = 1 - Math.pow(1 - progress, 3);
         images.forEach((object, index) => {
-          const image = object as fabric.Image;
+          const image = object as FabricImage;
           const start = starts[index];
           const target = targets[index];
           image.set({
@@ -500,7 +499,7 @@ export function CanvasArea() {
 
       const rasterizeFusion = () => {
         window.setTimeout(() => {
-          const allImages = canvasInstance.getObjects().filter((object) => object instanceof fabric.Image) as fabric.Image[];
+          const allImages = canvasInstance.getObjects().filter((object) => object instanceof FabricImage) as FabricImage[];
           const visibility = allImages.map((image) => image.visible);
           const layerSources = images.map((target) => {
             allImages.forEach((image) => image.set({ visible: image === target }));
@@ -600,7 +599,7 @@ export function CanvasArea() {
               data[i + 3] = Math.round(alpha * 255);
             }
             context.putImageData(pixels, 0, 0);
-            fabric.Image.fromURL(contextCanvas.toDataURL('image/png'), (harmonizedImage) => {
+            void FabricImage.fromURL(contextCanvas.toDataURL('image/png')).then((harmonizedImage) => {
               harmonizedImage.set({ left: 0, top: 0, selectable: true, evented: true });
               (harmonizedImage as CustomFabricObject).customData = { vx: 0.35, vy: -0.2, baseScaleX: 1, baseScaleY: 1, phase: 0 };
               images.forEach((image) => canvasInstance.remove(image));
@@ -617,7 +616,7 @@ export function CanvasArea() {
     };
 
     const loadDemo = (event: Event) => {
-      historyRef.current.push(JSON.stringify(canvasInstance.toJSON(['customData'])));
+      historyRef.current.push(JSON.stringify(canvasInstance.toObject(['customData'])));
       const samples = [
         { color: '#1A1A1A', x: 80, y: 70, rotate: -8, design: '<circle cx="130" cy="110" r="58" fill="none" stroke="#F9F9F9" stroke-width="2"/><path d="M45 165 L105 82 L145 130 L185 70 L220 165" fill="none" stroke="#F9F9F9" stroke-width="3"/>' },
         { color: '#7A7A7A', x: 250, y: 150, rotate: 7, design: '<path d="M42 150 C80 30 180 30 218 150 C180 105 80 105 42 150Z" fill="none" stroke="#F9F9F9" stroke-width="3"/><circle cx="130" cy="110" r="38" fill="none" stroke="#F9F9F9" stroke-width="2"/>' },
@@ -636,7 +635,7 @@ export function CanvasArea() {
       indexes.forEach((sampleIndex, index) => {
         const sample = samples[sampleIndex];
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="220"><rect x="18" y="18" width="224" height="184" fill="${sample.color}"/>${sample.design}</svg>`;
-        fabric.Image.fromURL(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, (image) => {
+        void FabricImage.fromURL(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`).then((image) => {
           image.set({
             left: 90 + sample.x,
             top: 80 + sample.y,
